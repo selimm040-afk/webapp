@@ -1,0 +1,1199 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', 'Noto Sans Bengali', Arial, sans-serif;
+      margin: 0;
+      background: #f4f6f8;
+      color: #222;
+    }
+
+    /* ---------- Login Screen ---------- */
+    #loginScreen {
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #0f766e, #14b8a6);
+    }
+    .login-box {
+      background: #fff;
+      padding: 40px 35px;
+      border-radius: 12px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+      width: 320px;
+      text-align: center;
+    }
+    .login-box h2 {
+      margin-top: 0;
+      color: #0f766e;
+      font-size: 20px;
+    }
+    .login-box input {
+      width: 100%;
+      padding: 10px 12px;
+      margin: 8px 0;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      font-size: 14px;
+    }
+    .login-box button {
+      width: 100%;
+      padding: 10px;
+      margin-top: 10px;
+      background: #0f766e;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    .login-box button:hover { background: #0d5f58; }
+    .login-box button:disabled { opacity: 0.6; cursor: default; }
+    #loginError { color: #d33; font-size: 13px; margin-top: 8px; min-height: 18px; }
+
+    /* ---------- App Layout ---------- */
+    #appScreen { display: none; height: 100vh; }
+    .app-wrapper { display: flex; height: 100vh; }
+
+    .sidebar {
+      width: 220px;
+      background: #0f2027;
+      background: linear-gradient(180deg, #0f766e, #0b4f4a);
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      padding-top: 10px;
+      flex-shrink: 0;
+    }
+    .sidebar h3 {
+      text-align: center;
+      font-size: 16px;
+      padding: 10px 8px 20px;
+      margin: 0;
+      border-bottom: 1px solid rgba(255,255,255,0.15);
+    }
+    .nav-btn {
+      background: none;
+      border: none;
+      color: #e8f5f3;
+      text-align: left;
+      padding: 14px 20px;
+      font-size: 15px;
+      cursor: pointer;
+      border-left: 4px solid transparent;
+      transition: 0.2s;
+    }
+    .nav-btn:hover { background: rgba(255,255,255,0.08); }
+    .nav-btn.active {
+      background: rgba(255,255,255,0.15);
+      border-left: 4px solid #ffd166;
+      font-weight: bold;
+    }
+    .sidebar-footer { margin-top: auto; padding: 15px; }
+    #logoutBtn {
+      width: 100%;
+      padding: 10px;
+      background: #d33;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    #logoutBtn:hover { background: #b32b2b; }
+
+    .content {
+      flex: 1;
+      padding: 25px 30px;
+      overflow-y: auto;
+    }
+    .content h2 {
+      margin-top: 0;
+      color: #0f766e;
+      border-bottom: 2px solid #e0e0e0;
+      padding-bottom: 10px;
+    }
+
+    /* ---------- Dashboard cards ---------- */
+    .cards { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 20px; }
+    .card {
+      background: #fff;
+      border-radius: 10px;
+      padding: 20px 25px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+      min-width: 180px;
+      flex: 1;
+    }
+    .card .num { font-size: 28px; font-weight: bold; color: #0f766e; }
+    .card .label { font-size: 14px; color: #666; margin-top: 5px; }
+
+    /* ---------- Forms & Tables ---------- */
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 15px;
+      background: #fff;
+      padding: 25px;
+      border-radius: 10px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+      max-width: 700px;
+    }
+    .form-grid label { font-size: 13px; color: #555; display: block; margin-bottom: 4px; }
+    .form-grid input, .form-grid select {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      font-size: 14px;
+    }
+    .form-grid .full { grid-column: 1 / span 2; }
+    .submit-btn {
+      grid-column: 1 / span 2;
+      background: #0f766e;
+      color: #fff;
+      border: none;
+      padding: 10px;
+      border-radius: 6px;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    .submit-btn:hover { background: #0d5f58; }
+    #memberFormMsg { grid-column: 1 / span 2; font-size: 13px; min-height: 16px; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #fff;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+    th, td { padding: 10px 12px; text-align: left; font-size: 14px; border-bottom: 1px solid #eee; }
+    th { background: #0f766e; color: #fff; }
+    tr:hover { background: #f9fafb; }
+    .view-btn {
+      background: #0f766e; color: #fff; border: none; padding: 5px 12px;
+      border-radius: 5px; cursor: pointer; font-size: 12px;
+    }
+    .status-select {
+      padding: 5px 8px;
+      border-radius: 5px;
+      border: 1px solid #ccc;
+      font-size: 13px;
+    }
+
+    .search-box {
+      margin-bottom: 15px;
+      padding: 8px 12px;
+      width: 100%;
+      max-width: 300px;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+    }
+
+    .profile-card {
+      background: #fff;
+      padding: 25px;
+      border-radius: 10px;
+      max-width: 500px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+    .profile-card .row { display: flex; padding: 8px 0; border-bottom: 1px solid #f0f0f0; }
+    .profile-card .row .k { width: 160px; color: #666; font-size: 13px; }
+    .profile-card .row .v { font-weight: 500; }
+
+    .loading { color: #888; font-style: italic; }
+
+    /* ---------- সঞ্চয় স্টেটমেন্ট ---------- */
+    .statement-actions { margin: 15px 0; }
+    .statement-header { margin-bottom: 12px; }
+    .statement-header h3 { margin: 0 0 4px; color: #0f766e; }
+    .statement-header .sub { font-size: 13px; color: #666; }
+    table.statement-table th, table.statement-table td { text-align: right; }
+    table.statement-table th:nth-child(1), table.statement-table td:nth-child(1),
+    table.statement-table th:nth-child(2), table.statement-table td:nth-child(2),
+    table.statement-table th:nth-child(6), table.statement-table td:nth-child(6) { text-align: left; }
+    .statement-table .neg { color: #b32b2b; }
+
+    @media print {
+      .sidebar, .search-box, #logoutBtn, .statement-actions button, .view-btn { display: none !important; }
+      .content { padding: 0; }
+      body { background: #fff; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ============ LOGIN SCREEN ============ -->
+  <div id="loginScreen">
+    <div class="login-box">
+      <h2>রংধনু সমবায় সমিতি<br>লগইন করুন</h2>
+      <input type="text" id="username" placeholder="ইউজারনেম">
+      <input type="password" id="password" placeholder="পাসওয়ার্ড">
+      <button id="loginBtn" onclick="doLogin()">লগইন</button>
+      <div id="loginError"></div>
+    </div>
+  </div>
+
+  <!-- ============ MAIN APP SCREEN ============ -->
+  <div id="appScreen">
+    <div class="app-wrapper">
+      <div class="sidebar">
+        <h3>রংধনু সমবায় সমিতি</h3>
+        <button class="nav-btn active" data-page="dashboard" onclick="showPage('dashboard')">ড্যাসবোর্ড</button>
+        <button class="nav-btn" data-page="add" onclick="showPage('add')">সদস্য ভর্তি</button>
+        <button class="nav-btn" data-page="list" onclick="showPage('list')">সদস্য লিস্ট</button>
+        <button class="nav-btn" data-page="profile" onclick="showPage('profile')">সদস্য প্রোফাইল</button>
+        <button class="nav-btn" data-page="savings" onclick="showPage('savings')">সঞ্চয় আদায়</button>
+        <button class="nav-btn" data-page="statement" onclick="showPage('statement')">সঞ্চয় স্টেটমেন্ট</button>
+        <div class="sidebar-footer">
+          <button id="logoutBtn" onclick="doLogout()">লগআউট</button>
+        </div>
+      </div>
+
+      <div class="content" id="contentArea">
+        <!-- Pages injected here -->
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentUser = null;
+    let sessionToken = null;
+    let memberCache = [];
+    const SESSION_STORAGE_KEY = 'rangdhonu_session_token';
+    const ORG_NAME = 'বাহিরচর রংধনু ক্ষুদ্র ব্যবসায়ী সমবায় সমিতি লিঃ';
+
+    /* ---------------- Security helper ---------------- */
+    /**
+     * সদস্যের নাম/মোবাইল/ঠিকানা ইত্যাদি ফিল্ডে কেউ ইচ্ছাকৃতভাবে HTML/script ঢুকিয়ে দিলে
+     * সেটা যেন সরাসরি রেন্ডার না হয়ে যায়, তাই innerHTML-এ বসানোর আগে সব ডাইনামিক
+     * (ইউজার-ইনপুট নির্ভর) টেক্সট এই ফাংশন দিয়ে escape করে নেওয়া হচ্ছে।
+     * <, >, &, ", ' — এই কয়েকটা বিশেষ ক্যারেক্টারকে তাদের HTML entity তে রূপান্তর করে।
+     */
+    function escapeHtml(value) {
+      if (value === null || value === undefined) return '';
+      return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    /**
+     * প্রতিটা google.script.run সফল-হ্যান্ডলারের শুরুতে কল করতে হবে। সার্ভার যদি
+     * sessionExpired ফ্ল্যাগ পাঠায় (টোকেনের মেয়াদ শেষ), তাহলে এখানেই স্বয়ংক্রিয়ভাবে
+     * লগইন স্ক্রিনে ফিরিয়ে দেয় এবং true রিটার্ন করে — কলার তখন বাকি প্রসেসিং স্কিপ করবে।
+     */
+    function handleSessionExpiry(res) {
+      if (res && res.sessionExpired) {
+        forceLogout('সেশনের মেয়াদ শেষ হয়ে গেছে, আবার লগইন করুন।');
+        return true;
+      }
+      return false;
+    }
+
+    function forceLogout(message) {
+      currentUser = null;
+      sessionToken = null;
+      try { sessionStorage.removeItem(SESSION_STORAGE_KEY); } catch (e) {}
+      document.getElementById('appScreen').style.display = 'none';
+      document.getElementById('loginScreen').style.display = 'flex';
+      document.getElementById('loginError').textContent = message || '';
+    }
+
+    /* ---------------- Login / Logout ---------------- */
+    function doLogin() {
+      const username = document.getElementById('username').value.trim();
+      const password = document.getElementById('password').value.trim();
+      const errEl = document.getElementById('loginError');
+      const btnEl = document.getElementById('loginBtn');
+      errEl.textContent = '';
+
+      if (!username || !password) {
+        errEl.textContent = 'ইউজারনেম ও পাসওয়ার্ড দিন।';
+        return;
+      }
+
+      errEl.textContent = 'যাচাই করা হচ্ছে...';
+      btnEl.disabled = true;
+      google.script.run
+        .withSuccessHandler(function (res) {
+          btnEl.disabled = false;
+          if (res.success) {
+            currentUser = res.username;
+            sessionToken = res.token;
+            try { sessionStorage.setItem(SESSION_STORAGE_KEY, res.token); } catch (e) {}
+            document.getElementById('password').value = '';
+            document.getElementById('loginScreen').style.display = 'none';
+            document.getElementById('appScreen').style.display = 'block';
+            showPage('dashboard');
+          } else {
+            errEl.textContent = res.message || 'লগইন ব্যর্থ হয়েছে।';
+          }
+        })
+        .withFailureHandler(function (err) {
+          btnEl.disabled = false;
+          errEl.textContent = 'সার্ভার সমস্যা: ' + err.message;
+        })
+        .checkLogin(username, password);
+    }
+
+    function doLogout() {
+      const tokenToRevoke = sessionToken;
+      forceLogout();
+      document.getElementById('username').value = '';
+      // সার্ভার সাইডেও টোকেনটা invalidate করা হচ্ছে, যাতে পুরনো টোকেন আর কাজ না করে
+      if (tokenToRevoke) {
+        google.script.run
+          .withSuccessHandler(function () {})
+          .withFailureHandler(function () {})
+          .logoutUser(tokenToRevoke);
+      }
+    }
+
+    /**
+     * পেজ লোড/রিফ্রেশ হলে sessionStorage-এ কোনো টোকেন সেভ করা আছে কিনা দেখে,
+     * থাকলে সার্ভারে গিয়ে সেটা এখনো বৈধ কিনা যাচাই করে — বৈধ হলে সরাসরি
+     * ড্যাসবোর্ডে নিয়ে যায়, নাহলে লগইন স্ক্রিন দেখায়।
+     */
+    function initSession() {
+      let savedToken = null;
+      try { savedToken = sessionStorage.getItem(SESSION_STORAGE_KEY); } catch (e) {}
+
+      if (!savedToken) {
+        document.getElementById('loginScreen').style.display = 'flex';
+        return;
+      }
+
+      document.getElementById('loginError').textContent = 'সেশন যাচাই করা হচ্ছে...';
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (res.success) {
+            currentUser = res.username;
+            sessionToken = savedToken;
+            document.getElementById('loginScreen').style.display = 'none';
+            document.getElementById('appScreen').style.display = 'block';
+            showPage('dashboard');
+          } else {
+            try { sessionStorage.removeItem(SESSION_STORAGE_KEY); } catch (e) {}
+            document.getElementById('loginError').textContent = '';
+            document.getElementById('loginScreen').style.display = 'flex';
+          }
+        })
+        .withFailureHandler(function () {
+          document.getElementById('loginError').textContent = '';
+          document.getElementById('loginScreen').style.display = 'flex';
+        })
+        .pingSession(savedToken);
+    }
+
+    /* ---------------- Navigation ---------------- */
+    function showPage(page) {
+      document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+      document.querySelector('.nav-btn[data-page="' + page + '"]').classList.add('active');
+
+      const content = document.getElementById('contentArea');
+      if (page === 'dashboard') {
+        renderDashboard(content);
+      } else if (page === 'add') {
+        renderAddMember(content);
+      } else if (page === 'list') {
+        renderMemberList(content);
+      } else if (page === 'profile') {
+        renderProfileSearch(content);
+      } else if (page === 'savings') {
+        renderSavingsCollection(content);
+      } else if (page === 'statement') {
+        renderSavingsStatementPage(content);
+      }
+    }
+
+    /* ---------------- Dashboard ---------------- */
+    function renderDashboard(content) {
+      content.innerHTML = '<h2>ড্যাসবোর্ড</h2><p class="loading">তথ্য লোড হচ্ছে...</p>';
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (handleSessionExpiry(res)) return;
+          if (!res.success) {
+            content.innerHTML = '<h2>ড্যাসবোর্ড</h2><p style="color:red">' + escapeHtml(res.message) + '</p>';
+            return;
+          }
+          content.innerHTML = `
+            <h2>ড্যাসবোর্ড</h2>
+            <div class="cards">
+              <div class="card"><div class="num">${res.memberCount}</div><div class="label">মোট সদস্য</div></div>
+              <div class="card"><div class="num">${res.savingAccountCount}</div><div class="label">সঞ্চয় হিসাব</div></div>
+              <div class="card"><div class="num">${res.txnCount}</div><div class="label">মোট লেনদেন</div></div>
+              <div class="card"><div class="num">${res.totalSavings ? res.totalSavings.toLocaleString('bn-BD') : 0}</div><div class="label">মোট সঞ্চয় (টাকা)</div></div>
+            </div>
+          `;
+        })
+        .withFailureHandler(function (err) {
+          content.innerHTML = '<h2>ড্যাসবোর্ড</h2><p style="color:red">' + escapeHtml(err.message) + '</p>';
+        })
+        .getDashboardData(sessionToken);
+    }
+
+    /* ---------------- সদস্য ভর্তি ---------------- */
+    function renderAddMember(content) {
+      content.innerHTML = `
+        <h2>সদস্য ভর্তি</h2>
+        <div class="form-grid">
+
+          <div><label>নাম *</label><input id="f_name"></div>
+          <div><label>পিতার নাম</label><input id="f_father"></div>
+          <div><label>মাতার নাম</label><input id="f_mother"></div>
+          <div><label>স্বামী/স্ত্রীর নাম</label><input id="f_spouse"></div>
+
+          <div><label>জাতীয় পরিচয়পত্র নম্বর</label><input id="f_nid"></div>
+          <div><label>জন্ম তারিখ</label><input type="date" id="f_dob"></div>
+
+          <div><label>মোবাইল নম্বর *</label><input id="f_mobile" type="tel" inputmode="numeric" maxlength="11" placeholder="01XXXXXXXXX" oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,11)"></div>
+          <div>
+            <label>লিঙ্গ</label>
+            <select id="f_gender">
+              <option value="">নির্বাচন করুন</option>
+              <option value="পুরুষ">পুরুষ</option>
+              <option value="মহিলা">মহিলা</option>
+              <option value="অন্যান্য">অন্যান্য</option>
+            </select>
+          </div>
+
+          <div><label>পেশা</label><input id="f_occupation"></div>
+          <div>
+            <label>সদস্যের ধরন (MemberType)</label>
+            <select id="f_memberType">
+              <option value="সাধারণ সদস্য">সাধারণ সদস্য</option>
+              <option value="আজীবন সদস্য">আজীবন সদস্য</option>
+              <option value="পরিচালক">পরিচালক</option>
+            </select>
+          </div>
+
+          <div class="full"><label>বর্তমান ঠিকানা</label><input id="f_presentAddress"></div>
+          <div class="full"><label>স্থায়ী ঠিকানা</label><input id="f_permanentAddress"></div>
+
+          <div class="full" style="border-top:1px solid #eee; padding-top:10px;"><strong>নমিনি তথ্য</strong></div>
+          <div><label>নমিনির নাম</label><input id="f_nomineeName"></div>
+          <div><label>নমিনির সম্পর্ক</label><input id="f_nomineeRelation"></div>
+          <div><label>নমিনির মোবাইল নম্বর</label><input id="f_nomineeMobile"></div>
+          <div><label>ছবি (Photo URL)</label><input id="f_photo" placeholder="ঐচ্ছিক"></div>
+
+          <div class="full" style="border-top:1px solid #eee; padding-top:10px;"><strong>ভর্তি তথ্য</strong></div>
+          <div><label>যোগদানের তারিখ</label><input type="date" id="f_join"></div>
+          <div>
+            <label>স্ট্যাটাস</label>
+            <select id="f_status">
+              <option value="Active">Active</option>
+              <option value="Inactive">Inactive</option>
+            </select>
+          </div>
+          <div><label>ভর্তি ফি</label><input value="৫০ টাকা (ফিক্সড)" disabled style="background:#f0f0f0"></div>
+
+          <button class="submit-btn" onclick="submitMember()">সংরক্ষণ করুন</button>
+          <div id="memberFormMsg"></div>
+        </div>
+      `;
+    }
+
+    function submitMember() {
+      const name = document.getElementById('f_name').value.trim();
+      const mobile = document.getElementById('f_mobile').value.trim();
+      const msgEl = document.getElementById('memberFormMsg');
+
+      if (!name || !mobile) {
+        msgEl.style.color = 'red';
+        msgEl.textContent = 'নাম ও মোবাইল নম্বর অবশ্যই দিতে হবে।';
+        return;
+      }
+      if (!/^01[3-9]\d{8}$/.test(mobile)) {
+        msgEl.style.color = 'red';
+        msgEl.textContent = 'সঠিক মোবাইল নম্বর দিন (০ দিয়ে শুরু, ১১ ডিজিট, যেমন 01712345678)।';
+        return;
+      }
+
+      // NOTE: createdBy এখন সার্ভারে সেশন থেকে বসানো হয় (ক্লায়েন্ট থেকে পাঠানো হয় না)
+      const memberObj = {
+        name: name,
+        fatherName: document.getElementById('f_father').value.trim(),
+        motherName: document.getElementById('f_mother').value.trim(),
+        spouseName: document.getElementById('f_spouse').value.trim(),
+        nid: document.getElementById('f_nid').value.trim(),
+        dob: document.getElementById('f_dob').value,
+        mobile: mobile,
+        gender: document.getElementById('f_gender').value,
+        occupation: document.getElementById('f_occupation').value.trim(),
+        presentAddress: document.getElementById('f_presentAddress').value.trim(),
+        permanentAddress: document.getElementById('f_permanentAddress').value.trim(),
+        nomineeName: document.getElementById('f_nomineeName').value.trim(),
+        nomineeRelation: document.getElementById('f_nomineeRelation').value.trim(),
+        nomineeMobile: document.getElementById('f_nomineeMobile').value.trim(),
+        photo: document.getElementById('f_photo').value.trim(),
+        joinDate: document.getElementById('f_join').value,
+        memberType: document.getElementById('f_memberType').value,
+        status: document.getElementById('f_status').value
+      };
+
+      msgEl.style.color = '#666';
+      msgEl.textContent = 'সংরক্ষণ করা হচ্ছে...';
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (handleSessionExpiry(res)) return;
+          if (res.success) {
+            msgEl.style.color = 'green';
+            msgEl.textContent = 'সফলভাবে সংরক্ষিত হয়েছে। সদস্য আইডি: ' + res.memberId + ' (নং ' + res.memberNo + ')';
+            document.querySelectorAll('.form-grid input').forEach(i => { if (!i.disabled) i.value = ''; });
+            document.querySelectorAll('.form-grid select').forEach(s => s.selectedIndex = 0);
+          } else {
+            msgEl.style.color = 'red';
+            msgEl.textContent = res.message || 'সংরক্ষণ ব্যর্থ হয়েছে।';
+          }
+        })
+        .withFailureHandler(function (err) {
+          msgEl.style.color = 'red';
+          msgEl.textContent = 'সার্ভার সমস্যা: ' + err.message;
+        })
+        .addMember(sessionToken, memberObj);
+    }
+
+    /* ---------------- সদস্য লিস্ট ---------------- */
+    function renderMemberList(content) {
+      content.innerHTML = '<h2>সদস্য লিস্ট</h2><p class="loading">লোড হচ্ছে...</p>';
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (handleSessionExpiry(res)) return;
+          if (!res.success) {
+            content.innerHTML = '<h2>সদস্য লিস্ট</h2><p style="color:red">' + escapeHtml(res.message) + '</p>';
+            return;
+          }
+          memberCache = res.members;
+          content.innerHTML = `
+            <h2>সদস্য লিস্ট</h2>
+            <input class="search-box" id="searchBox" placeholder="নাম, মোবাইল বা মেম্বার আইডি দিয়ে খুঁজুন..." onkeyup="filterMembers()">
+            <table>
+              <thead>
+                <tr><th>মেম্বার আইডি</th><th>নং</th><th>নাম</th><th>মোবাইল</th><th>যোগদানের তারিখ</th><th>স্ট্যাটাস</th><th></th></tr>
+              </thead>
+              <tbody id="memberTableBody"></tbody>
+            </table>
+          `;
+          renderMemberRows(memberCache);
+        })
+        .withFailureHandler(function (err) {
+          content.innerHTML = '<h2>সদস্য লিস্ট</h2><p style="color:red">' + escapeHtml(err.message) + '</p>';
+        })
+        .getMemberList(sessionToken);
+    }
+
+    function renderMemberRows(members) {
+      const body = document.getElementById('memberTableBody');
+      if (!members.length) {
+        body.innerHTML = '<tr><td colspan="6">কোনো সদস্য পাওয়া যায়নি।</td></tr>';
+        return;
+      }
+      // নাম/মোবাইল/আইডি ইত্যাদি ইউজার-ইনপুট নির্ভর, তাই escapeHtml() দিয়ে বসানো হচ্ছে
+      body.innerHTML = members.map(m => `
+        <tr>
+          <td>${escapeHtml(m.id)}</td>
+          <td>${escapeHtml(m.memberNo)}</td>
+          <td>${escapeHtml(m.name)}</td>
+          <td>${escapeHtml(m.mobile)}</td>
+          <td>${escapeHtml(m.joinDate)}</td>
+          <td>
+            <select class="status-select" data-id="${escapeHtml(m.id)}" onchange="changeStatus(this)">
+              <option value="Active" ${m.status === 'Active' ? 'selected' : ''}>Active</option>
+              <option value="Inactive" ${m.status === 'Inactive' ? 'selected' : ''}>Inactive</option>
+            </select>
+          </td>
+          <td><button class="view-btn" onclick="viewProfile('${escapeHtml(m.id)}')">প্রোফাইল</button></td>
+        </tr>
+      `).join('');
+    }
+
+    function changeStatus(selectEl) {
+      const memberId = selectEl.getAttribute('data-id');
+      const newStatus = selectEl.value;
+      selectEl.disabled = true;
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          selectEl.disabled = false;
+          if (handleSessionExpiry(res)) return;
+          if (res.success) {
+            const m = memberCache.find(x => String(x.id) === String(memberId));
+            if (m) m.status = newStatus;
+          } else {
+            alert(res.message || 'স্ট্যাটাস পরিবর্তন ব্যর্থ হয়েছে।');
+          }
+        })
+        .withFailureHandler(function (err) {
+          selectEl.disabled = false;
+          alert('সার্ভার সমস্যা: ' + err.message);
+        })
+        .updateMemberStatus(sessionToken, memberId, newStatus);
+    }
+
+    function filterMembers() {
+      const q = document.getElementById('searchBox').value.trim().toLowerCase();
+      const filtered = memberCache.filter(m =>
+        String(m.name).toLowerCase().includes(q) ||
+        String(m.mobile).toLowerCase().includes(q) ||
+        String(m.id).toLowerCase().includes(q)
+      );
+      renderMemberRows(filtered);
+    }
+
+    function viewProfile(id) {
+      showPage('profile');
+      setTimeout(() => loadProfile(id), 0);
+    }
+
+    /* ---------------- সদস্য প্রোফাইল ---------------- */
+    function renderProfileSearch(content) {
+      content.innerHTML = `
+        <h2>সদস্য প্রোফাইল</h2>
+        <input class="search-box" id="profileSearchId" placeholder="মেম্বার আইডি দিন, যেমন MEM00001">
+        <button class="view-btn" style="margin-left:8px;padding:8px 16px" onclick="loadProfile(document.getElementById('profileSearchId').value)">খুঁজুন</button>
+        <div id="profileResult" style="margin-top:20px"></div>
+      `;
+    }
+
+    function loadProfile(id) {
+      const resultEl = document.getElementById('profileResult');
+      if (!id) return;
+      resultEl.innerHTML = '<p class="loading">লোড হচ্ছে...</p>';
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (handleSessionExpiry(res)) return;
+          if (!res.success) {
+            resultEl.innerHTML = '<p style="color:red">' + escapeHtml(res.message) + '</p>';
+            return;
+          }
+          const m = res.member;
+          // সদস্যের সব তথ্যই ইউজার-ইনপুট নির্ভর (ফর্ম থেকে আসা), তাই escapeHtml() দিয়ে বসানো হচ্ছে
+          resultEl.innerHTML = `
+            <div class="statement-actions">
+              <button class="view-btn" style="padding:8px 16px" onclick="loadSavingsStatement('${escapeHtml(m.memberNo)}','${escapeHtml(m.name)}')">সঞ্চয় স্টেটমেন্ট দেখুন</button>
+            </div>
+            <div class="profile-card">
+              <div class="row"><div class="k">মেম্বার আইডি</div><div class="v">${escapeHtml(m.id)}</div></div>
+              <div class="row"><div class="k">মেম্বার নং</div><div class="v">${escapeHtml(m.memberNo) || '-'}</div></div>
+              <div class="row"><div class="k">নাম</div><div class="v">${escapeHtml(m.name)}</div></div>
+              <div class="row"><div class="k">পিতার নাম</div><div class="v">${escapeHtml(m.fatherName) || '-'}</div></div>
+              <div class="row"><div class="k">মাতার নাম</div><div class="v">${escapeHtml(m.motherName) || '-'}</div></div>
+              <div class="row"><div class="k">স্বামী/স্ত্রীর নাম</div><div class="v">${escapeHtml(m.spouseName) || '-'}</div></div>
+              <div class="row"><div class="k">জাতীয় পরিচয়পত্র নম্বর</div><div class="v">${escapeHtml(m.nid) || '-'}</div></div>
+              <div class="row"><div class="k">জন্ম তারিখ</div><div class="v">${escapeHtml(m.dob) || '-'}</div></div>
+              <div class="row"><div class="k">মোবাইল নম্বর</div><div class="v">${escapeHtml(m.mobile)}</div></div>
+              <div class="row"><div class="k">লিঙ্গ</div><div class="v">${escapeHtml(m.gender) || '-'}</div></div>
+              <div class="row"><div class="k">পেশা</div><div class="v">${escapeHtml(m.occupation) || '-'}</div></div>
+              <div class="row"><div class="k">বর্তমান ঠিকানা</div><div class="v">${escapeHtml(m.presentAddress) || '-'}</div></div>
+              <div class="row"><div class="k">স্থায়ী ঠিকানা</div><div class="v">${escapeHtml(m.permanentAddress) || '-'}</div></div>
+              <div class="row"><div class="k">নমিনির নাম</div><div class="v">${escapeHtml(m.nomineeName) || '-'}</div></div>
+              <div class="row"><div class="k">নমিনির সম্পর্ক</div><div class="v">${escapeHtml(m.nomineeRelation) || '-'}</div></div>
+              <div class="row"><div class="k">নমিনির মোবাইল</div><div class="v">${escapeHtml(m.nomineeMobile) || '-'}</div></div>
+              <div class="row"><div class="k">ভর্তি ফি</div><div class="v">${escapeHtml(m.admissionFee) || 0} টাকা</div></div>
+              <div class="row"><div class="k">সঞ্চয় ব্যালেন্স</div><div class="v">${escapeHtml(m.savingsBalance) || 0}</div></div>
+              <div class="row"><div class="k">ঋণ ব্যালেন্স</div><div class="v">${escapeHtml(m.loanBalance) || 0}</div></div>
+              <div class="row"><div class="k">DPS ব্যালেন্স</div><div class="v">${escapeHtml(m.dpsBalance) || 0}</div></div>
+              <div class="row"><div class="k">যোগদানের তারিখ</div><div class="v">${escapeHtml(m.joinDate) || '-'}</div></div>
+              <div class="row"><div class="k">সদস্যের ধরন</div><div class="v">${escapeHtml(m.memberType) || '-'}</div></div>
+              <div class="row"><div class="k">স্ট্যাটাস</div><div class="v">${escapeHtml(m.status) || '-'}</div></div>
+            </div>
+            <div id="statementArea" style="margin-top:20px"></div>
+          `;
+        })
+        .withFailureHandler(function (err) {
+          resultEl.innerHTML = '<p style="color:red">' + escapeHtml(err.message) + '</p>';
+        })
+        .getMemberProfile(sessionToken, id);
+    }
+
+    /**
+     * সদস্যের সঞ্চয় স্টেটমেন্ট (সব লেনদেনের তালিকা, তারিখ অনুযায়ী) লোড ও দেখায়,
+     * সাথে একটা প্রিন্ট বাটন — ক্লিক করলে ব্রাউজারের প্রিন্ট ডায়ালগ খোলে
+     * (@media print CSS বাকি সব হাইড করে শুধু স্টেটমেন্ট প্রিন্ট-ফ্রেন্ডলি করে দেয়)।
+     */
+    function loadSavingsStatement(memberNo, memberName) {
+      const areaEl = document.getElementById('statementArea');
+      if (!areaEl) return;
+      areaEl.innerHTML = '<p class="loading">স্টেটমেন্ট লোড হচ্ছে...</p>';
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (handleSessionExpiry(res)) return;
+          if (!res.success) {
+            areaEl.innerHTML = '<p style="color:red">' + escapeHtml(res.message) + '</p>';
+            return;
+          }
+          if (!res.transactions.length) {
+            areaEl.innerHTML = `
+              <div class="statement-header">
+                <h3>সঞ্চয় স্টেটমেন্ট — ${escapeHtml(memberName)} (নং ${escapeHtml(memberNo)})</h3>
+              </div>
+              <p>এই সদস্যের কোনো সঞ্চয় লেনদেন পাওয়া যায়নি।</p>
+            `;
+            return;
+          }
+          const rows = res.transactions.map(t => `
+            <tr>
+              <td>${escapeHtml(t.trxId)}</td>
+              <td>${escapeHtml(t.date)}</td>
+              <td>${escapeHtml(t.type)}</td>
+              <td>${Number(t.deposit) ? escapeHtml(t.deposit) : '-'}</td>
+              <td class="${Number(t.withdraw) ? 'neg' : ''}">${Number(t.withdraw) ? escapeHtml(t.withdraw) : '-'}</td>
+              <td>${escapeHtml(t.balance)}</td>
+              <td>${escapeHtml(t.remarks) || '-'}</td>
+            </tr>
+          `).join('');
+          const latestBalance = res.transactions[res.transactions.length - 1].balance;
+          areaEl.innerHTML = `
+            <div class="statement-header">
+              <h3>সঞ্চয় স্টেটমেন্ট — ${escapeHtml(memberName)} (নং ${escapeHtml(memberNo)})</h3>
+              <div class="sub">মোট লেনদেন: ${res.transactions.length} | বর্তমান ব্যালেন্স: ${escapeHtml(latestBalance)} টাকা</div>
+            </div>
+            <div class="statement-actions">
+              <button class="view-btn" style="padding:8px 16px" onclick="window.print()">প্রিন্ট করুন</button>
+            </div>
+            <table class="statement-table">
+              <thead>
+                <tr><th>Trx ID</th><th>তারিখ</th><th>ধরন</th><th>জমা</th><th>উত্তোলন</th><th>ব্যালেন্স</th><th>মন্তব্য</th></tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+          `;
+        })
+        .withFailureHandler(function (err) {
+          areaEl.innerHTML = '<p style="color:red">সার্ভার সমস্যা: ' + escapeHtml(err.message) + '</p>';
+        })
+        .getSavingsStatement(sessionToken, memberNo);
+    }
+
+    /* ---------------- সঞ্চয় আদায় ---------------- */
+    let savingsMember = null; // { memberId, memberNo, name, balance }
+    let sv_debounceTimer = null;
+
+    function renderSavingsCollection(content) {
+      savingsMember = null;
+      const today = new Date().toISOString().slice(0, 10);
+      content.innerHTML = `
+        <h2>সঞ্চয় আদায়</h2>
+        <div class="form-grid" style="max-width:600px">
+
+          <div class="full">
+            <label>Member No *</label>
+            <input id="sv_memberNo" placeholder="যেমন 01" oninput="onMemberNoInput()">
+          </div>
+
+          <div id="sv_lookupMsg" class="full" style="font-size:13px;min-height:16px"></div>
+
+          <div><label>Name</label><input id="sv_name" disabled></div>
+          <div><label>B/F (আগের ব্যালেন্স)</label><input id="sv_bf" disabled></div>
+
+          <div><label>Date</label><input type="date" id="sv_date" value="${today}"></div>
+          <div>
+            <label>Type</label>
+            <select id="sv_type" onchange="onSavingsTypeChange()">
+              <option value="Deposit">Deposit (জমা)</option>
+              <option value="Withdraw">Withdraw (উত্তোলন)</option>
+            </select>
+          </div>
+
+          <div><label>Deposit</label><input type="number" id="sv_deposit" min="0" value="0" oninput="recalcSavingsBalance()"></div>
+          <div><label>Withdraw</label><input type="number" id="sv_withdraw" min="0" value="0" disabled oninput="recalcSavingsBalance()"></div>
+
+          <div class="full"><label>Balance (হিসাবের পরে)</label><input id="sv_balance" disabled></div>
+          <div class="full"><label>Remarks</label><input id="sv_remarks"></div>
+
+          <button class="submit-btn" id="sv_submitBtn" onclick="submitSavingsTxn()" disabled>সংরক্ষণ করুন</button>
+          <div id="sv_formMsg" class="full" style="font-size:13px;min-height:16px"></div>
+        </div>
+      `;
+    }
+
+    function onMemberNoInput() {
+      clearTimeout(sv_debounceTimer);
+      const memberNo = document.getElementById('sv_memberNo').value.trim();
+      const msgEl = document.getElementById('sv_lookupMsg');
+
+      if (!memberNo) {
+        savingsMember = null;
+        msgEl.textContent = '';
+        document.getElementById('sv_name').value = '';
+        document.getElementById('sv_bf').value = '';
+        document.getElementById('sv_balance').value = '';
+        document.getElementById('sv_submitBtn').disabled = true;
+        return;
+      }
+
+      sv_debounceTimer = setTimeout(function () {
+        lookupSavingsMember(memberNo);
+      }, 500);
+    }
+
+    function lookupSavingsMember(memberNo) {
+      const msgEl = document.getElementById('sv_lookupMsg');
+      msgEl.style.color = '#666';
+      msgEl.textContent = 'খোঁজা হচ্ছে...';
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (handleSessionExpiry(res)) return;
+          // দ্রুত টাইপ করলে পুরনো রেজাল্ট যেন বর্তমান ইনপুট ওভাররাইট না করে
+          if (document.getElementById('sv_memberNo').value.trim() !== memberNo) return;
+
+          if (!res.success) {
+            msgEl.style.color = 'red';
+            msgEl.textContent = res.message;
+            savingsMember = null;
+            document.getElementById('sv_name').value = '';
+            document.getElementById('sv_bf').value = '';
+            document.getElementById('sv_submitBtn').disabled = true;
+            return;
+          }
+          savingsMember = res;
+          if (String(res.status).trim() === 'Inactive') {
+            msgEl.style.color = 'red';
+            msgEl.textContent = 'এই সদস্য নিষ্ক্রিয় (Inactive) — সঞ্চয় লেনদেন করা যাবে না।';
+            document.getElementById('sv_name').value = res.name;
+            document.getElementById('sv_bf').value = res.balance;
+            document.getElementById('sv_submitBtn').disabled = true;
+            savingsMember = null;
+            return;
+          }
+          msgEl.style.color = 'green';
+          msgEl.textContent = 'সদস্য পাওয়া গেছে।';
+          document.getElementById('sv_name').value = res.name;
+          document.getElementById('sv_bf').value = res.balance;
+          document.getElementById('sv_submitBtn').disabled = false;
+          recalcSavingsBalance();
+        })
+        .withFailureHandler(function (err) {
+          msgEl.style.color = 'red';
+          msgEl.textContent = 'সার্ভার সমস্যা: ' + err.message;
+        })
+        .getMemberByNo(sessionToken, memberNo);
+    }
+
+    function onSavingsTypeChange() {
+      const type = document.getElementById('sv_type').value;
+      const depositInput = document.getElementById('sv_deposit');
+      const withdrawInput = document.getElementById('sv_withdraw');
+      if (type === 'Deposit') {
+        depositInput.disabled = false;
+        withdrawInput.disabled = true;
+        withdrawInput.value = 0;
+      } else {
+        depositInput.disabled = true;
+        depositInput.value = 0;
+        withdrawInput.disabled = false;
+      }
+      recalcSavingsBalance();
+    }
+
+    function recalcSavingsBalance() {
+      if (!savingsMember) return;
+      const deposit = parseFloat(document.getElementById('sv_deposit').value) || 0;
+      const withdraw = parseFloat(document.getElementById('sv_withdraw').value) || 0;
+      const balance = (Number(savingsMember.balance) || 0) + deposit - withdraw;
+      document.getElementById('sv_balance').value = balance;
+    }
+
+    function submitSavingsTxn() {
+      const msgEl = document.getElementById('sv_formMsg');
+      if (!savingsMember) {
+        msgEl.style.color = 'red';
+        msgEl.textContent = 'আগে সদস্য খুঁজুন।';
+        return;
+      }
+
+      const txnObj = {
+        date: document.getElementById('sv_date').value,
+        memberNo: savingsMember.memberNo,
+        type: document.getElementById('sv_type').value,
+        deposit: document.getElementById('sv_deposit').value,
+        withdraw: document.getElementById('sv_withdraw').value,
+        remarks: document.getElementById('sv_remarks').value.trim()
+      };
+
+      msgEl.style.color = '#666';
+      msgEl.textContent = 'সংরক্ষণ করা হচ্ছে...';
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (handleSessionExpiry(res)) return;
+          if (res.success) {
+            msgEl.style.color = 'green';
+            msgEl.textContent = 'সফলভাবে সংরক্ষিত হয়েছে। Trx ID: ' + res.svTrxId + ', নতুন ব্যালেন্স: ' + res.balance;
+            document.getElementById('sv_memberNo').value = '';
+            document.getElementById('sv_name').value = '';
+            document.getElementById('sv_bf').value = '';
+            document.getElementById('sv_deposit').value = 0;
+            document.getElementById('sv_withdraw').value = 0;
+            document.getElementById('sv_balance').value = '';
+            document.getElementById('sv_remarks').value = '';
+            document.getElementById('sv_lookupMsg').textContent = '';
+            document.getElementById('sv_submitBtn').disabled = true;
+            savingsMember = null;
+          } else {
+            msgEl.style.color = 'red';
+            msgEl.textContent = res.message || 'সংরক্ষণ ব্যর্থ হয়েছে।';
+          }
+        })
+        .withFailureHandler(function (err) {
+          msgEl.style.color = 'red';
+          msgEl.textContent = 'সার্ভার সমস্যা: ' + err.message;
+        })
+        .saveSavingsTransaction(sessionToken, txnObj);
+    }
+
+    /* ---------------- সঞ্চয় স্টেটমেন্ট (স্বতন্ত্র পেজ) ---------------- */
+    let st_lookupMember = null; // { memberId, memberNo, name }
+    let st_debounceTimer = null;
+
+    function renderSavingsStatementPage(content) {
+      st_lookupMember = null;
+      content.innerHTML = `
+        <h2>সঞ্চয় স্টেটমেন্ট</h2>
+        <div class="form-grid" style="max-width:650px">
+
+          <div class="full">
+            <label>Member No *</label>
+            <input id="st_memberNo" placeholder="যেমন 01" oninput="onStatementMemberNoInput()">
+          </div>
+
+          <div id="st_lookupMsg" class="full" style="font-size:13px;min-height:16px"></div>
+
+          <div><label>নাম</label><input id="st_name" disabled></div>
+          <div><label>মেম্বার আইডি</label><input id="st_memberId" disabled></div>
+
+          <div><label>স্টেটমেন্ট পিরিয়ড (থেকে)</label><input type="date" id="st_fromDate"></div>
+          <div><label>স্টেটমেন্ট পিরিয়ড (পর্যন্ত)</label><input type="date" id="st_toDate"></div>
+
+          <button class="submit-btn" id="st_viewBtn" onclick="viewSavingsStatement()" disabled>স্টেটমেন্ট দেখুন</button>
+        </div>
+        <div id="st_result" style="margin-top:20px"></div>
+      `;
+    }
+
+    function onStatementMemberNoInput() {
+      clearTimeout(st_debounceTimer);
+      const memberNo = document.getElementById('st_memberNo').value.trim();
+      const msgEl = document.getElementById('st_lookupMsg');
+
+      if (!memberNo) {
+        st_lookupMember = null;
+        msgEl.textContent = '';
+        document.getElementById('st_name').value = '';
+        document.getElementById('st_memberId').value = '';
+        document.getElementById('st_viewBtn').disabled = true;
+        return;
+      }
+
+      st_debounceTimer = setTimeout(function () {
+        lookupStatementMember(memberNo);
+      }, 500);
+    }
+
+    function lookupStatementMember(memberNo) {
+      const msgEl = document.getElementById('st_lookupMsg');
+      msgEl.style.color = '#666';
+      msgEl.textContent = 'খোঁজা হচ্ছে...';
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (handleSessionExpiry(res)) return;
+          // দ্রুত টাইপ করলে পুরনো রেজাল্ট যেন বর্তমান ইনপুট ওভাররাইট না করে
+          if (document.getElementById('st_memberNo').value.trim() !== memberNo) return;
+
+          if (!res.success) {
+            msgEl.style.color = 'red';
+            msgEl.textContent = res.message;
+            st_lookupMember = null;
+            document.getElementById('st_name').value = '';
+            document.getElementById('st_memberId').value = '';
+            document.getElementById('st_viewBtn').disabled = true;
+            return;
+          }
+          st_lookupMember = res;
+          msgEl.style.color = 'green';
+          msgEl.textContent = 'সদস্য পাওয়া গেছে।';
+          document.getElementById('st_name').value = res.name;
+          document.getElementById('st_memberId').value = res.memberId;
+          document.getElementById('st_viewBtn').disabled = false;
+        })
+        .withFailureHandler(function (err) {
+          msgEl.style.color = 'red';
+          msgEl.textContent = 'সার্ভার সমস্যা: ' + err.message;
+        })
+        .getMemberByNo(sessionToken, memberNo);
+    }
+
+    function viewSavingsStatement() {
+  const resultEl = document.getElementById('st_result');
+  if (!st_lookupMember) {
+    resultEl.innerHTML = '<p style="color:red">আগে মেম্বার নং দিয়ে সদস্য খুঁজুন।</p>';
+    return;
+  }
+
+  const fromDate = document.getElementById('st_fromDate').value;
+  const toDate = document.getElementById('st_toDate').value;
+
+  resultEl.innerHTML = '<p class="loading">স্টেটমেন্ট লোড হচ্ছে...</p>';
+
+  google.script.run
+    .withSuccessHandler(function (res) {
+      if (handleSessionExpiry(res)) return;
+      if (!res.success) {
+        resultEl.innerHTML = '<p style="color:red">' + escapeHtml(res.message) + '</p>';
+        return;
+      }
+
+      resultEl.innerHTML = '';
+      openStatementWindow(st_lookupMember, res.transactions, fromDate, toDate);
+    })
+    .withFailureHandler(function (err) {
+      resultEl.innerHTML = '<p style="color:red">সার্ভার সমস্যা: ' + escapeHtml(err.message) + '</p>';
+    })
+    .getSavingsStatement(sessionToken, st_lookupMember.memberNo, fromDate, toDate);
+}
+
+/**
+ * সঞ্চয় স্টেটমেন্ট একটা আলাদা ব্রাউজার উইন্ডো/ট্যাবে খোলে — সমিতির নাম ও
+ * "সঞ্চয় স্টেটমেন্ট" শিরোনাম পেজের মাঝখানে, তার নিচে সদস্য নাম/মেম্বার আইডি/
+ * মেম্বার নং ও সময়কাল, স্টেটমেন্টের প্রথম রো হিসেবে B/F (শুরুর ব্যালেন্স),
+ * এবং পুরো স্টেটমেন্ট মাঝখান বরাবর (center-aligned) সাজানো — প্রিন্ট করার
+ * জন্য উপযুক্ত।
+ */
+function openStatementWindow(memberInfo, transactions, fromDate, toDate) {
+  const periodText = (fromDate || toDate)
+    ? ((fromDate ? formatDateBn_(fromDate) : 'শুরু') + ' হতে ' + (toDate ? formatDateBn_(toDate) : 'বর্তমান'))
+    : 'সব সময়কাল';
+
+  // B/F: রেঞ্জের প্রথম লেনদেনের আগের প্রকৃত ব্যালেন্স; লেনদেন না থাকলে
+  // সদস্যের বর্তমান ব্যালেন্স
+  const bf = transactions.length ? transactions[0].bf : (memberInfo.balance || 0);
+
+  let rows = `
+    <tr>
+      <td>-</td>
+      <td>-</td>
+      <td><strong>B/F (শুরুর ব্যালেন্স)</strong></td>
+      <td>-</td>
+      <td>-</td>
+      <td><strong>${escapeHtml(bf)}</strong></td>
+    </tr>
+  `;
+
+  if (transactions.length) {
+    rows += transactions.map(t => {
+      const typeRemark = escapeHtml(t.type) + (t.remarks ? ' — ' + escapeHtml(t.remarks) : '');
+      return `
+        <tr>
+          <td>${escapeHtml(t.trxId)}</td>
+          <td>${escapeHtml(t.date)}</td>
+          <td>${typeRemark}</td>
+          <td>${Number(t.deposit) ? escapeHtml(t.deposit) : '-'}</td>
+          <td>${Number(t.withdraw) ? escapeHtml(t.withdraw) : '-'}</td>
+          <td>${escapeHtml(t.balance)}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  const noTxnNote = transactions.length ? '' : '<p>এই সময়কালে কোনো নতুন সঞ্চয় লেনদেন পাওয়া যায়নি।</p>';
+
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="UTF-8">
+      <title>সঞ্চয় স্টেটমেন্ট - ${escapeHtml(memberInfo.name)}</title>
+      <style>
+        * { box-sizing: border-box; }
+        body {
+          font-family: 'Segoe UI', 'Noto Sans Bengali', Arial, sans-serif;
+          margin: 0;
+          padding: 30px 20px;
+          background: #fff;
+          color: #222;
+          text-align: center;
+        }
+        .org-name { font-size: 20px; font-weight: bold; color: #0f766e; margin: 0 0 4px; }
+        .statement-title { font-size: 17px; font-weight: bold; margin: 0 0 14px; }
+        .member-info { font-size: 14px; margin: 4px 0; }
+        .period { font-size: 13px; color: #555; margin: 4px 0 20px; }
+        table {
+          margin: 0 auto;
+          border-collapse: collapse;
+          width: 100%;
+          max-width: 750px;
+        }
+        th, td {
+          padding: 8px 10px;
+          border: 1px solid #ddd;
+          font-size: 14px;
+          text-align: center;
+        }
+        th { background: #0f766e; color: #fff; }
+        .print-btn {
+          margin: 20px auto;
+          display: inline-block;
+          padding: 8px 20px;
+          background: #0f766e;
+          color: #fff;
+          border: none;
+          border-radius: 6px;
+          font-size: 14px;
+          cursor: pointer;
+        }
+        @media print {
+          .print-btn { display: none; }
+        }
+      </style>
+    </head>
+    <body>
+      <div class="org-name">${escapeHtml(ORG_NAME)}</div>
+      <div class="statement-title">সঞ্চয় স্টেটমেন্ট</div>
+      <div class="member-info">সদস্য নাম: ${escapeHtml(memberInfo.name)} &nbsp;|&nbsp; মেম্বার আইডি: ${escapeHtml(memberInfo.memberId)} &nbsp;|&nbsp; মেম্বার নং: ${escapeHtml(memberInfo.memberNo)}</div>
+      <div class="period">সময়কাল: ${escapeHtml(periodText)}</div>
+      <button class="print-btn" onclick="window.print()">প্রিন্ট করুন</button>
+      <table>
+        <thead>
+          <tr><th>Trx ID</th><th>তারিখ</th><th>ধরন / মন্তব্য</th><th>জমা</th><th>উত্তোলন</th><th>ব্যালেন্স</th></tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+      ${noTxnNote}
+    </body>
+    </html>
+  `;
+
+  const statementWindow = window.open('', '_blank');
+  if (!statementWindow) {
+    alert('নতুন উইন্ডো খুলতে ব্যর্থ হয়েছে — ব্রাউজারের পপ-আপ ব্লকার বন্ধ করে আবার চেষ্টা করুন।');
+    return;
+  }
+  statementWindow.document.open();
+  statementWindow.document.write(html);
+  statementWindow.document.close();
+}
+
+    /** yyyy-MM-dd -> d/M/yyyy ফরম্যাটে দেখানোর জন্য (উদাহরণে যেমন দেখানো হয়েছে) */
+    function formatDateBn_(isoDate) {
+      const parts = String(isoDate).split('-');
+      if (parts.length !== 3) return isoDate;
+      return parseInt(parts[2], 10) + '/' + parseInt(parts[1], 10) + '/' + parts[0];
+    }
+
+    /* ---------------- App বুট ---------------- */
+    initSession();
+  </script>
+</body>
+</html>
