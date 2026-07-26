@@ -1,0 +1,846 @@
+/**
+ * রংধনু সমবায় সমিতি - ওয়েব অ্যাপ
+ * ==================================
+ * Google Sheet কে ডাটাবেস হিসেবে ব্যবহার করে তৈরি লগইন-ভিত্তিক ওয়েব অ্যাপ।
+ *
+ * শীট স্ট্রাকচার (প্রয়োজন অনুযায়ী):
+ *  - Users              : A=Username | B=Password (salt:hashHex ফরম্যাটে সংরক্ষিত)
+ *  - Member             : MemberID | MemberNo | Name | Father Name | Mother Name | Spouse Name | NID |
+ *                          Date of Birth | Mobile | Gender | Occupation | Present Address | Permanent Address |
+ *                          Nominee Name | Nominee Relation | Nominee Mobile | Admission Fee |
+ *                          Current Savings Balance | Current Loan Balance | Current DPS Balance |
+ *                          Join Date | MemberType | Status | Photo | Created By | Created At | UpdatedAt
+ *  - SavingAccounts      : (ড্যাসবোর্ডে শুধু মোট সংখ্যা গণনা করা হয়)
+ *  - SavingsTransactions : (ড্যাসবোর্ডে শুধু মোট সংখ্যা গণনা করা হয়)
+ *
+ * স্প্রেডশিট আইডি নিচে বসানো আছে — আপনার শীট থেকে নেওয়া।
+ */
+
+const SS_ID = '1bGODieiuMUVKTQ0KRIKHLs8GOgLFSHQ6stlsIeZJP8M';
+
+const SHEET_USERS = 'Users';
+const SHEET_MEMBER = 'Member';
+const SHEET_SAVING_ACCOUNTS = 'SavingAccounts';
+const SHEET_SAVING_TRANSACTIONS = 'SavingsTransactions';
+
+// Member শীটের হেডার (না থাকলে অটো তৈরি হবে) — নির্দিষ্ট ক্রম অনুযায়ী
+const MEMBER_HEADERS = [
+  'MemberID', 'MemberNo', 'Name', 'Father Name', 'Mother Name', 'Spouse Name',
+  'NID', 'Date of Birth', 'Mobile', 'Gender', 'Occupation',
+  'Present Address', 'Permanent Address',
+  'Nominee Name', 'Nominee Relation', 'Nominee Mobile',
+  'Admission Fee', 'Current Savings Balance', 'Current Loan Balance', 'Current DPS Balance',
+  'Join Date', 'MemberType', 'Status', 'Photo',
+  'Created By', 'Created At', 'UpdatedAt'
+];
+
+const ADMISSION_FEE_FIXED = 50; // ফিক্সড ভর্তি ফি
+
+// SavingsTransactions শীটের হেডার (না থাকলে অটো তৈরি হবে)
+const SAVINGS_HEADERS = [
+  'SV_TrxID', 'Date', 'Member No', 'Name', 'B/F', 'Type', 'Deposit', 'Withdraw', 'Balance', 'Remarks'
+];
+
+// LockService: appendRow/serial-generation ভিত্তিক অপারেশনগুলোতে একসাথে দুইজন লিখলে
+// ডুপ্লিকেট সিরিয়াল/ভুল ব্যালেন্স হতে পারে, তাই লক নেওয়ার আগে অপেক্ষা করার সময় (মিলিসেকেন্ড)
+const LOCK_WAIT_MS = 15000; // ১৫ সেকেন্ড
+
+// CacheService: সদস্য লিস্ট ও ড্যাসবোর্ডের ডেটা বারবার পুরো শীট স্ক্যান করে বের করা
+// ভারী কাজ, তাই কিছুক্ষণের জন্য (সেকেন্ড হিসেবে) সার্ভার সাইডে ক্যাশ করে রাখা হয়।
+// কোনো লেখা (write) অপারেশন হলেই (সদস্য যোগ/আপডেট, লেনদেন) এই ক্যাশ সাথে সাথে
+// invalidate/clear করে দেওয়া হয়, যাতে পুরনো (stale) ডেটা না দেখায়।
+const CACHE_TTL_SECONDS = 300; // ৫ মিনিট
+const CACHE_KEY_MEMBER_LIST = 'memberList_v1';
+const CACHE_KEY_DASHBOARD = 'dashboardData_v1';
+
+// ---------------------------- সেশন / অথেনটিকেশন ----------------------------
+// লগইনের পর একটা random টোকেন ইস্যু করা হয় এবং CacheService-এ token -> username
+// ম্যাপিং রাখা হয়। ক্লায়েন্ট প্রতিটা google.script.run কলে এই টোকেন পাঠায়, আর
+// সার্ভার প্রতিটা প্রোটেক্টেড ফাংশনের শুরুতে সেটা validate করে। CacheService
+// এমনিতেই TTL শেষে entry মুছে ফেলে, তাই আলাদা করে expiry track করার দরকার নেই।
+const SESSION_TTL_SECONDS = 21600; // ৬ ঘণ্টা — প্রতিটা সফল কলে sliding expiration হিসেবে রিফ্রেশ হয়
+
+function getCache_() {
+  return CacheService.getScriptCache();
+}
+
+/**
+ * সদস্য বা লেনদেন সংক্রান্ত কোনো তথ্য লেখা/বদলানো হলে এই ফাংশন কল করে
+ * পুরনো ক্যাশ মুছে দিতে হবে, যাতে পরের রিকোয়েস্টে তাজা ডেটা লোড হয়।
+ */
+function invalidateMemberCache_() {
+  try {
+    const cache = getCache_();
+    cache.remove(CACHE_KEY_MEMBER_LIST);
+    cache.remove(CACHE_KEY_DASHBOARD);
+  } catch (err) {
+    // ক্যাশ মুছতে সমস্যা হলেও মূল অপারেশন যেন ব্যর্থ না হয়
+  }
+}
+
+/**
+ * টোকেন যাচাই করে — বৈধ হলে username রিটার্ন করে, নাহলে null।
+ * প্রতিটা সফল ভ্যালিডেশনে TTL আবার রিফ্রেশ করা হয় (sliding expiration),
+ * ফলে ইউজার সক্রিয়ভাবে অ্যাপ ব্যবহার করতে থাকলে সেশন এক্সপায়ার হবে না।
+ */
+function validateSession_(token) {
+  if (!token) return null;
+  const cache = getCache_();
+  const username = cache.get('session_' + token);
+  if (!username) return null;
+  cache.put('session_' + token, username, SESSION_TTL_SECONDS);
+  return username;
+}
+
+/**
+ * প্রতিটা প্রোটেক্টেড ফাংশনের শুরুতে কল করতে হবে। টোকেন অবৈধ/মেয়াদোত্তীর্ণ হলে
+ * sessionExpired ফ্ল্যাগ-সহ একটা Error throw করে, যাতে ক্লায়েন্ট বুঝে সেশন
+ * নতুন করে লগইন দরকার — আর ভুল পাসওয়ার্ডের সাধারণ এরর মেসেজের সাথে গুলিয়ে না যায়।
+ */
+function requireAuth_(token) {
+  const username = validateSession_(token);
+  if (!username) {
+    const err = new Error('সেশনের মেয়াদ শেষ হয়ে গেছে, আবার লগইন করুন।');
+    err.sessionExpired = true;
+    throw err;
+  }
+  return username;
+}
+
+/**
+ * প্রোটেক্টেড ফাংশনের catch ব্লকে ব্যবহারের জন্য: sessionExpired এরর হলে
+ * সেই ফ্ল্যাগ-সহ রেসপন্স ফেরত দেয়, নাহলে সাধারণ এরর মেসেজ।
+ */
+function authErrorResponse_(err) {
+  if (err && err.sessionExpired) {
+    return { success: false, sessionExpired: true, message: err.message };
+  }
+  return { success: false, message: err.message };
+}
+
+/**
+ * পাসওয়ার্ড হ্যাশিং হেল্পার — SHA-256(salt + ':' + password), hex স্ট্রিং হিসেবে।
+ * প্লেইন-টেক্সট পাসওয়ার্ড কখনোই শীটে বা মেমোরিতে raw রাখা হয় না।
+ */
+function hashPassword_(password, salt) {
+  const raw = salt + ':' + password;
+  const digestBytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, raw, Utilities.Charset.UTF_8);
+  return digestBytes.map(function (b) {
+    const v = (b < 0 ? b + 256 : b).toString(16);
+    return v.length === 1 ? '0' + v : v;
+  }).join('');
+}
+
+function generateSalt_() {
+  return Utilities.getUuid().replace(/-/g, '').substring(0, 16);
+}
+
+/* ----------------------------- Entry Point ----------------------------- */
+
+function doGet(e) {
+  return HtmlService.createHtmlOutputFromFile('Index')
+    .setTitle('রংধনু সমবায় সমিতি')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function getSpreadsheet_() {
+  return SpreadsheetApp.openById(SS_ID);
+}
+
+function getSheet_(name) {
+  const ss = getSpreadsheet_();
+  let sheet = ss.getSheetByName(name);
+  if (!sheet) {
+    sheet = ss.insertSheet(name);
+  }
+  return sheet;
+}
+
+function ensureMemberHeaders_() {
+  const sheet = getSheet_(SHEET_MEMBER);
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, MEMBER_HEADERS.length).setValues([MEMBER_HEADERS]);
+    sheet.getRange(1, 1, 1, MEMBER_HEADERS.length).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
+  // মোবাইল নম্বর কলামগুলো Plain Text ফরম্যাটে রাখা হচ্ছে, যাতে শুরুর ০ মুছে না যায়
+  sheet.getRange(1, 9, sheet.getMaxRows(), 1).setNumberFormat('@');  // Mobile
+  sheet.getRange(1, 16, sheet.getMaxRows(), 1).setNumberFormat('@'); // Nominee Mobile
+  return sheet;
+}
+
+function ensureSavingsHeaders_() {
+  const sheet = getSheet_(SHEET_SAVING_TRANSACTIONS);
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, SAVINGS_HEADERS.length).setValues([SAVINGS_HEADERS]);
+    sheet.getRange(1, 1, 1, SAVINGS_HEADERS.length).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+/**
+ * স্ক্রিপ্ট লক নেয়ার হেল্পার। যেকোনো "read max serial -> append row" বা
+ * "read last balance -> write new balance" জাতীয় অপারেশনের শুরুতে কল করতে হবে,
+ * যাতে দুইজন একই সময়ে লিখলে ডুপ্লিকেট আইডি/ভুল ব্যালেন্স তৈরি না হয়।
+ * ব্যবহারের পর অবশ্যই finally ব্লকে lock.releaseLock() কল করতে হবে।
+ */
+function acquireLock_() {
+  const lock = LockService.getScriptLock();
+  const gotLock = lock.tryLock(LOCK_WAIT_MS);
+  if (!gotLock) {
+    throw new Error('সিস্টেম ব্যস্ত আছে, একটু পর আবার চেষ্টা করুন।');
+  }
+  return lock;
+}
+
+/* -------------------------------- Login -------------------------------- */
+
+/**
+ * ইউজারনেম-পাসওয়ার্ড যাচাই করে এবং সফল হলে একটা সেশন টোকেন ইস্যু করে।
+ * Client (google.script.run) থেকে কল হয়। টোকেন CacheService-এ রাখা হয়,
+ * তাই সার্ভার রিস্টার্ট/রিডিপ্লয় হলেও সব ইউজার আলাদাভাবে সেশন হারায় — শেয়ার্ড
+ * কোনো secret client-এ পাঠানো হয় না।
+ *
+ * পুরনো প্লেইন-টেক্সট পাসওয়ার্ড (Users শীটে আগের এন্ট্রি) থাকলে প্রথম সফল লগইনেই
+ * স্বয়ংক্রিয়ভাবে salt:hash ফরম্যাটে আপগ্রেড হয়ে যাবে — আলাদা মাইগ্রেশন চালানোর
+ * দরকার নেই।
+ */
+function checkLogin(username, password) {
+  try {
+    const sheet = getSheet_(SHEET_USERS);
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 2) {
+      return { success: false, message: 'কোনো ইউজার পাওয়া যায়নি।' };
+    }
+    const data = sheet.getRange(2, 1, lastRow - 1, 2).getValues();
+    const inputPassword = String(password).trim();
+
+    for (let i = 0; i < data.length; i++) {
+      const u = String(data[i][0]).trim();
+      if (u !== String(username).trim()) continue;
+
+      const stored = String(data[i][1]).trim();
+      const parts = stored.split(':');
+      let isValid = false;
+
+      if (parts.length === 2 && parts[1].length === 64) {
+        // হ্যাশড পাসওয়ার্ড: salt:hash ফরম্যাট
+        isValid = (hashPassword_(inputPassword, parts[0]) === parts[1]);
+      } else {
+        // পুরনো প্লেইন-টেক্সট এন্ট্রি — মিললে সাথে সাথে হ্যাশে আপগ্রেড করে শীটে লিখে দেওয়া হয়
+        isValid = (stored === inputPassword);
+        if (isValid) {
+          const newSalt = generateSalt_();
+          sheet.getRange(i + 2, 2).setValue(newSalt + ':' + hashPassword_(inputPassword, newSalt));
+        }
+      }
+
+      if (!isValid) {
+        return { success: false, message: 'ইউজারনেম অথবা পাসওয়ার্ড ভুল।' };
+      }
+
+      const token = Utilities.getUuid();
+      getCache_().put('session_' + token, u, SESSION_TTL_SECONDS);
+      return { success: true, username: u, token: token };
+    }
+
+    return { success: false, message: 'ইউজারনেম অথবা পাসওয়ার্ড ভুল।' };
+  } catch (err) {
+    return { success: false, message: 'সমস্যা হয়েছে: ' + err.message };
+  }
+}
+
+/**
+ * লগআউট — সার্ভার সাইডে টোকেনটা invalidate করে দেয়, যাতে পুরনো টোকেন চুরি
+ * হয়ে গেলেও লগআউটের পর আর কাজ না করে।
+ */
+function logoutUser(token) {
+  try {
+    if (token) getCache_().remove('session_' + token);
+    return { success: true };
+  } catch (err) {
+    return { success: false, message: err.message };
+  }
+}
+
+/**
+ * পেজ রিফ্রেশ/পুনরায় খোলার পর ক্লায়েন্টের কাছে থাকা টোকেন এখনো বৈধ কিনা যাচাই করে,
+ * যাতে প্রতিবার নতুন করে লগইন না করতে হয়।
+ */
+function pingSession(token) {
+  const username = validateSession_(token);
+  if (!username) return { success: false };
+  return { success: true, username: username };
+}
+
+/* ------------------------------- Dashboard ------------------------------ */
+
+function getDashboardData(token) {
+  try {
+    requireAuth_(token);
+
+    const cache = getCache_();
+    const cached = cache.get(CACHE_KEY_DASHBOARD);
+    if (cached) {
+      return JSON.parse(cached);
+    }
+
+    const memberSheet = ensureMemberHeaders_();
+    const memberCount = Math.max(memberSheet.getLastRow() - 1, 0);
+
+    const savingSheet = getSheet_(SHEET_SAVING_ACCOUNTS);
+    const savingAccountCount = Math.max(savingSheet.getLastRow() - 1, 0);
+
+    const txnSheet = getSheet_(SHEET_SAVING_TRANSACTIONS);
+    const txnCount = Math.max(txnSheet.getLastRow() - 1, 0);
+
+    // সম্ভাব্য "amount/পরিমাণ" কলাম খুঁজে মোট যোগফল বের করার চেষ্টা (না পেলে ০)
+    let totalSavings = 0;
+    if (txnSheet.getLastRow() > 1) {
+      const headers = txnSheet.getRange(1, 1, 1, txnSheet.getLastColumn()).getValues()[0];
+      let amountCol = -1;
+      headers.forEach((h, idx) => {
+        const hh = String(h).toLowerCase();
+        if (hh.indexOf('amount') !== -1 || hh.indexOf('পরিমাণ') !== -1 || hh.indexOf('টাকা') !== -1) {
+          amountCol = idx;
+        }
+      });
+      if (amountCol !== -1) {
+        const values = txnSheet.getRange(2, amountCol + 1, txnSheet.getLastRow() - 1, 1).getValues();
+        values.forEach(r => {
+          const n = parseFloat(r[0]);
+          if (!isNaN(n)) totalSavings += n;
+        });
+      }
+    }
+
+    const result = {
+      success: true,
+      memberCount: memberCount,
+      savingAccountCount: savingAccountCount,
+      txnCount: txnCount,
+      totalSavings: totalSavings
+    };
+
+    try {
+      cache.put(CACHE_KEY_DASHBOARD, JSON.stringify(result), CACHE_TTL_SECONDS);
+    } catch (e) {
+      // ক্যাশ পুট ব্যর্থ হলেও (যেমন সাইজ লিমিট) রেজাল্ট ফেরত দিতে সমস্যা নেই
+    }
+
+    return result;
+  } catch (err) {
+    return authErrorResponse_(err);
+  }
+}
+
+/* -------------------------------- Members -------------------------------- */
+
+/**
+ * বিদ্যমান সর্বোচ্চ সিরিয়াল নম্বর বের করে পরেরটি রিটার্ন করে (MemberID/MemberNo দুটোই একই কাউন্টার অনুসরণ করে)
+ */
+function getNextMemberSerial_(sheet) {
+  const lastRow = sheet.getLastRow();
+  let maxNum = 0;
+  if (lastRow > 1) {
+    const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues().flat();
+    ids.forEach(v => {
+      const match = String(v).match(/(\d+)\s*$/);
+      if (match) {
+        const n = parseInt(match[1], 10);
+        if (n > maxNum) maxNum = n;
+      }
+    });
+  }
+  return maxNum + 1;
+}
+
+/**
+ * সংখ্যার মতো দেখতে স্ট্রিং (যেমন মোবাইল নম্বর ০...) জোর করে টেক্সট হিসেবে সেভ করার জন্য।
+ * শুরুতে একটা অ্যাপোস্ট্রফি বসালে Google Sheets এটাকে টেক্সট হিসেবে সেভ করে, আর অ্যাপোস্ট্রফিটা
+ * নিজে সেলে দেখা যায় না — ফলে শুরুর ০ নষ্ট হয় না।
+ */
+function forceText_(value) {
+  const str = String(value == null ? '' : value).trim();
+  if (str === '') return str;
+  return "'" + str;
+}
+
+/**
+ * নতুন সদস্য ভর্তি
+ * memberObj = { name, fatherName, motherName, spouseName, nid, dob, mobile, gender,
+ *               occupation, presentAddress, permanentAddress,
+ *               nomineeName, nomineeRelation, nomineeMobile,
+ *               joinDate, memberType, status, photo }
+ * MemberID, MemberNo, Admission Fee, Created At, UpdatedAt সার্ভার থেকে বসে।
+ * Created By এখন client থেকে আসা মান নয় — সেশন থেকে যাচাইকৃত username বসানো হয়,
+ * যাতে কেউ ইচ্ছামতো ভুয়া "createdBy" পাঠাতে না পারে।
+ * Current Savings/Loan/DPS Balance ফর্মে নেই — ০ দিয়ে শুরু হয়।
+ *
+ * NOTE: serial নম্বর বের করা (max খোঁজা) আর appendRow করার মাঝখানে যদি অন্য একটা
+ * request একই কাজ করে, তাহলে দুইজন সদস্য একই MemberID/MemberNo পেয়ে যেতে পারে।
+ * তাই পুরো অপারেশনটা স্ক্রিপ্ট লকের ভেতরে করা হচ্ছে।
+ */
+function addMember(token, memberObj) {
+  let lock;
+  try {
+    const username = requireAuth_(token);
+
+    if (!memberObj.name || !memberObj.mobile) {
+      return { success: false, message: 'নাম ও মোবাইল নম্বর আবশ্যক।' };
+    }
+
+    lock = acquireLock_();
+
+    const sheet = ensureMemberHeaders_();
+
+    const serial = getNextMemberSerial_(sheet);
+    const memberId = 'MEM' + String(serial).padStart(5, '0');
+    const memberNo = String(serial).padStart(2, '0');
+    const now = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+    const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+
+    const row = [
+      memberId,
+      memberNo,
+      memberObj.name || '',
+      memberObj.fatherName || '',
+      memberObj.motherName || '',
+      memberObj.spouseName || '',
+      forceText_(memberObj.nid),
+      memberObj.dob || '',
+      forceText_(memberObj.mobile),
+      memberObj.gender || '',
+      memberObj.occupation || '',
+      memberObj.presentAddress || '',
+      memberObj.permanentAddress || '',
+      memberObj.nomineeName || '',
+      memberObj.nomineeRelation || '',
+      forceText_(memberObj.nomineeMobile),
+      ADMISSION_FEE_FIXED,
+      0, // Current Savings Balance (নিচে appendRow-এর পর SUMIF ফর্মুলা দিয়ে বসানো হবে)
+      0, // Current Loan Balance
+      0, // Current DPS Balance
+      memberObj.joinDate || today,
+      memberObj.memberType || '',
+      memberObj.status || 'Active',
+      memberObj.photo || '',
+      username,
+      now,
+      now
+    ];
+    sheet.appendRow(row);
+
+    // Current Savings Balance কলামে (১৮ নং) একটা লাইভ SUMIF ফর্মুলা বসানো হচ্ছে, যাতে
+    // এই সদস্যের SavingsTransactions-এ যেভাবেই (ওয়েব অ্যাপ, AppSheet, বা ম্যানুয়ালি)
+    // লেনদেন যোগ হোক না কেন, ব্যালেন্স সবসময় লাইভ ও সঠিক থাকে — কোনো সিঙ্ক
+    // ট্রিগারের দরকার হয় না।
+    const newRow = sheet.getLastRow();
+    sheet.getRange(newRow, 18).setFormula(
+      '=SUMIF(SavingsTransactions!C:C,B' + newRow + ',SavingsTransactions!G:G)' +
+      '-SUMIF(SavingsTransactions!C:C,B' + newRow + ',SavingsTransactions!H:H)'
+    );
+
+    invalidateMemberCache_(); // নতুন সদস্য যোগ হলো, তাই পুরনো লিস্ট/ড্যাসবোর্ড ক্যাশ বাতিল
+
+    return { success: true, memberId: memberId, memberNo: memberNo };
+  } catch (err) {
+    return authErrorResponse_(err);
+  } finally {
+    if (lock) lock.releaseLock();
+  }
+}
+
+/**
+ * ওয়ান-টাইম ইউটিলিটি: SUMIF ফর্মুলা চালু করার আগে যোগ হওয়া সদস্যদের
+ * Current Savings Balance কলামে (১৮ নং) এখনো static সংখ্যা বসানো আছে —
+ * এই ফাংশনটা একবার চালালে সব সদস্যের জন্য একই লাইভ ফর্মুলা বসিয়ে দেবে।
+ * Apps Script এডিটরে এই ফাংশনটা সিলেক্ট করে Run বাটনে চাপলেই হবে, শুধু একবার।
+ */
+function backfillSavingsBalanceFormulas() {
+  const sheet = ensureMemberHeaders_();
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return;
+
+  for (let row = 2; row <= lastRow; row++) {
+    sheet.getRange(row, 18).setFormula(
+      '=SUMIF(SavingsTransactions!C:C,B' + row + ',SavingsTransactions!G:G)' +
+      '-SUMIF(SavingsTransactions!C:C,B' + row + ',SavingsTransactions!H:H)'
+    );
+  }
+}
+
+/**
+ * সব সদস্যের লিস্ট
+ */
+function getMemberList(token) {
+  try {
+    requireAuth_(token);
+
+    const cache = getCache_();
+    const cached = cache.get(CACHE_KEY_MEMBER_LIST);
+    if (cached) {
+      return JSON.parse(cached);
+    }
+
+    const sheet = ensureMemberHeaders_();
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 2) return { success: true, members: [] };
+
+    const data = sheet.getRange(2, 1, lastRow - 1, MEMBER_HEADERS.length).getValues();
+    const members = data
+      .filter(r => r[0] !== '' && r[0] !== null)
+      .map(r => ({
+        id: r[0],
+        memberNo: r[1],
+        name: r[2],
+        fatherName: r[3],
+        motherName: r[4],
+        spouseName: r[5],
+        nid: r[6],
+        dob: formatIfDate_(r[7]),
+        mobile: r[8],
+        gender: r[9],
+        occupation: r[10],
+        presentAddress: r[11],
+        permanentAddress: r[12],
+        nomineeName: r[13],
+        nomineeRelation: r[14],
+        nomineeMobile: r[15],
+        admissionFee: r[16],
+        savingsBalance: r[17],
+        loanBalance: r[18],
+        dpsBalance: r[19],
+        joinDate: formatIfDate_(r[20]),
+        memberType: r[21],
+        status: r[22],
+        photo: r[23],
+        createdBy: r[24],
+        createdAt: formatIfDate_(r[25]),
+        updatedAt: formatIfDate_(r[26])
+      }));
+
+    const result = { success: true, members: members };
+
+    try {
+      cache.put(CACHE_KEY_MEMBER_LIST, JSON.stringify(result), CACHE_TTL_SECONDS);
+    } catch (e) {
+      // ক্যাশ পুট ব্যর্থ হলেও (যেমন ১০০KB সাইজ লিমিট ছাড়িয়ে গেলে) রেজাল্ট ফেরত
+      // দিতে সমস্যা নেই, শুধু পরের বার আবার শীট থেকে পড়তে হবে
+    }
+
+    return result;
+  } catch (err) {
+    return authErrorResponse_(err);
+  }
+}
+
+/**
+ * একজন সদস্যের প্রোফাইল (MemberID দিয়ে)
+ */
+function getMemberProfile(token, id) {
+  try {
+    requireAuth_(token);
+    const result = getMemberList(token);
+    if (!result.success) return result;
+    const member = result.members.find(m => String(m.id).toLowerCase() === String(id).toLowerCase());
+    if (!member) return { success: false, message: 'সদস্য পাওয়া যায়নি।' };
+    return { success: true, member: member };
+  } catch (err) {
+    return authErrorResponse_(err);
+  }
+}
+
+/**
+ * সদস্যের তথ্য আপডেট (MemberID, MemberNo, Admission Fee, ব্যালেন্স কলামগুলো ও Created* বাদে)
+ */
+function updateMember(token, memberObj) {
+  let lock;
+  try {
+    requireAuth_(token);
+    lock = acquireLock_();
+
+    const sheet = ensureMemberHeaders_();
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 2) return { success: false, message: 'কোনো সদস্য নেই।' };
+
+    const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (let i = 0; i < ids.length; i++) {
+      if (String(ids[i][0]).toLowerCase() === String(memberObj.id).toLowerCase()) {
+        const rowIndex = i + 2;
+        const now = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+        // কলাম ৩ (Name) থেকে ১৬ (Nominee Mobile) পর্যন্ত
+        sheet.getRange(rowIndex, 3, 1, 14).setValues([[
+          memberObj.name || '',
+          memberObj.fatherName || '',
+          memberObj.motherName || '',
+          memberObj.spouseName || '',
+          forceText_(memberObj.nid),
+          memberObj.dob || '',
+          forceText_(memberObj.mobile),
+          memberObj.gender || '',
+          memberObj.occupation || '',
+          memberObj.presentAddress || '',
+          memberObj.permanentAddress || '',
+          memberObj.nomineeName || '',
+          memberObj.nomineeRelation || '',
+          forceText_(memberObj.nomineeMobile)
+        ]]);
+        // কলাম ২১ (Join Date) থেকে ২৪ (Photo)
+        sheet.getRange(rowIndex, 21, 1, 4).setValues([[
+          memberObj.joinDate || '',
+          memberObj.memberType || '',
+          memberObj.status || '',
+          memberObj.photo || ''
+        ]]);
+        // UpdatedAt
+        sheet.getRange(rowIndex, 27).setValue(now);
+        invalidateMemberCache_(); // সদস্যের তথ্য বদলেছে, তাই পুরনো লিস্ট ক্যাশ বাতিল
+        return { success: true };
+      }
+    }
+    return { success: false, message: 'সদস্য পাওয়া যায়নি।' };
+  } catch (err) {
+    return authErrorResponse_(err);
+  } finally {
+    if (lock) lock.releaseLock();
+  }
+}
+
+/**
+ * শুধু স্ট্যাটাস পরিবর্তন করার জন্য (সদস্য লিস্ট থেকে সরাসরি) — বাকি তথ্য অপরিবর্তিত থাকে
+ */
+function updateMemberStatus(token, memberId, newStatus) {
+  let lock;
+  try {
+    requireAuth_(token);
+    lock = acquireLock_();
+
+    const sheet = ensureMemberHeaders_();
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 2) return { success: false, message: 'কোনো সদস্য নেই।' };
+
+    const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (let i = 0; i < ids.length; i++) {
+      if (String(ids[i][0]).toLowerCase() === String(memberId).toLowerCase()) {
+        const rowIndex = i + 2;
+        const now = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+        sheet.getRange(rowIndex, 23).setValue(newStatus); // Status কলাম
+        sheet.getRange(rowIndex, 27).setValue(now); // UpdatedAt কলাম
+        invalidateMemberCache_(); // স্ট্যাটাস বদলেছে, তাই পুরনো লিস্ট ক্যাশ বাতিল
+        return { success: true };
+      }
+    }
+    return { success: false, message: 'সদস্য পাওয়া যায়নি।' };
+  } catch (err) {
+    return authErrorResponse_(err);
+  } finally {
+    if (lock) lock.releaseLock();
+  }
+}
+
+function formatIfDate_(value) {
+  if (Object.prototype.toString.call(value) === '[object Date]') {
+    return Utilities.formatDate(value, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  }
+  return value;
+}
+
+/* ---------------------------- সঞ্চয় আদায় ---------------------------- */
+
+/**
+ * Member No দিয়ে সদস্য খুঁজে নাম ও বর্তমান সঞ্চয় ব্যালেন্স (B/F) রিটার্ন করে
+ */
+function getMemberByNo(token, memberNo) {
+  try {
+    requireAuth_(token);
+
+    const sheet = ensureMemberHeaders_();
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 2) return { success: false, message: 'কোনো সদস্য নেই।' };
+
+    const data = sheet.getRange(2, 1, lastRow - 1, MEMBER_HEADERS.length).getValues();
+    for (let i = 0; i < data.length; i++) {
+      if (String(data[i][1]).trim() === String(memberNo).trim()) {
+        return {
+          success: true,
+          memberId: data[i][0],
+          memberNo: data[i][1],
+          name: data[i][2],
+          status: data[i][22],
+          balance: Number(data[i][17]) || 0 // Member শীটের Current Savings Balance কলাম (B/F)
+        };
+      }
+    }
+    return { success: false, message: 'এই মেম্বার নং-এ কোনো সদস্য পাওয়া যায়নি।' };
+  } catch (err) {
+    return authErrorResponse_(err);
+  }
+}
+
+/**
+ * পরবর্তী SV_TrxID সিরিয়াল বের করে (যেমন SV00001, SV00002...)
+ */
+function getNextSavingsSerial_(sheet) {
+  const lastRow = sheet.getLastRow();
+  let maxNum = 0;
+  if (lastRow > 1) {
+    const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues().flat();
+    ids.forEach(v => {
+      const match = String(v).match(/(\d+)\s*$/);
+      if (match) {
+        const n = parseInt(match[1], 10);
+        if (n > maxNum) maxNum = n;
+      }
+    });
+  }
+  return maxNum + 1;
+}
+
+/**
+ * নির্দিষ্ট সদস্যের (Member No দিয়ে) সব সঞ্চয় লেনদেনের স্টেটমেন্ট রিটার্ন করে,
+ * তারিখ অনুযায়ী পুরনো থেকে নতুন ক্রমে সাজানো (পাসবুক স্টেটমেন্টের স্বাভাবিক ক্রম)।
+ * fromDate/toDate ঐচ্ছিক (yyyy-MM-dd ফরম্যাট, <input type="date"> থেকে আসে) —
+ * দেওয়া হলে শুধু ওই তারিখ-রেঞ্জের লেনদেন ফিল্টার করে রিটার্ন করে।
+ */
+function getSavingsStatement(token, memberNo, fromDate, toDate) {
+  try {
+    requireAuth_(token);
+
+    if (!memberNo) return { success: false, message: 'মেম্বার নং আবশ্যক।' };
+
+    const svSheet = ensureSavingsHeaders_();
+    const lastRow = svSheet.getLastRow();
+    if (lastRow < 2) return { success: true, transactions: [] };
+
+    const data = svSheet.getRange(2, 1, lastRow - 1, SAVINGS_HEADERS.length).getValues();
+    let transactions = data
+      .filter(r => String(r[2]).trim() === String(memberNo).trim())
+      .map(r => ({
+        trxId: r[0],
+        date: formatIfDate_(r[1]),
+        memberNo: r[2],
+        name: r[3],
+        bf: r[4],
+        type: r[5],
+        deposit: r[6],
+        withdraw: r[7],
+        balance: r[8],
+        remarks: r[9]
+      }));
+
+    transactions.sort((a, b) => {
+      const da = new Date(a.date), db = new Date(b.date);
+      if (isNaN(da) || isNaN(db)) return 0;
+      return da - db;
+    });
+
+    // yyyy-MM-dd ফরম্যাট স্ট্রিং হওয়ায় সরাসরি স্ট্রিং তুলনাতেও তারিখ-ক্রম সঠিক থাকে
+    if (fromDate) {
+      transactions = transactions.filter(t => String(t.date) >= String(fromDate));
+    }
+    if (toDate) {
+      transactions = transactions.filter(t => String(t.date) <= String(toDate));
+    }
+
+    return { success: true, transactions: transactions };
+  } catch (err) {
+    return authErrorResponse_(err);
+  }
+}
+
+/**
+ * সঞ্চয় জমা/উত্তোলন সংরক্ষণ করে ও সদস্যের Current Savings Balance আপডেট করে
+ * txnObj = { date, memberNo, type, deposit, withdraw, remarks }
+ *
+ * NOTE: এখানে "সর্বশেষ ব্যালেন্স পড়া -> নতুন ব্যালেন্স হিসাব -> লেখা" — এই তিন ধাপের
+ * মাঝে অন্য কোনো রিকোয়েস্ট ঢুকে পড়লে ব্যালেন্স ভুল হয়ে যেতে পারে (lost update)।
+ * তাই পুরো অপারেশনটা স্ক্রিপ্ট লকের ভেতরে করা হচ্ছে।
+ */
+function saveSavingsTransaction(token, txnObj) {
+  let lock;
+  try {
+    requireAuth_(token);
+
+    if (!txnObj.memberNo) {
+      return { success: false, message: 'মেম্বার নং আবশ্যক।' };
+    }
+
+    lock = acquireLock_();
+
+    const memberSheet = ensureMemberHeaders_();
+    const memberLastRow = memberSheet.getLastRow();
+    if (memberLastRow < 2) return { success: false, message: 'কোনো সদস্য নেই।' };
+
+    const memberData = memberSheet.getRange(2, 1, memberLastRow - 1, MEMBER_HEADERS.length).getValues();
+    let memberRowIndex = -1;
+    let memberName = '';
+    let memberStatus = '';
+    let currentBalance = 0;
+
+    for (let i = 0; i < memberData.length; i++) {
+      if (String(memberData[i][1]).trim() === String(txnObj.memberNo).trim()) {
+        memberRowIndex = i + 2;
+        memberName = memberData[i][2];
+        memberStatus = memberData[i][22];
+        currentBalance = Number(memberData[i][17]) || 0; // Member শীটের Current Savings Balance কলাম (B/F)
+        break;
+      }
+    }
+
+    if (memberRowIndex === -1) {
+      return { success: false, message: 'এই মেম্বার নং-এ কোনো সদস্য পাওয়া যায়নি।' };
+    }
+
+    if (String(memberStatus).trim() === 'Inactive') {
+      return { success: false, message: 'এই সদস্য নিষ্ক্রিয় (Inactive) — সঞ্চয় লেনদেন করা যাবে না।' };
+    }
+
+    const deposit = parseFloat(txnObj.deposit) || 0;
+    const withdraw = parseFloat(txnObj.withdraw) || 0;
+
+    if (deposit === 0 && withdraw === 0) {
+      return { success: false, message: 'জমা অথবা উত্তোলনের পরিমাণ দিন।' };
+    }
+    if (deposit < 0 || withdraw < 0) {
+      return { success: false, message: 'জমা/উত্তোলনের পরিমাণ ঋণাত্মক হতে পারবে না।' };
+    }
+    if (withdraw > currentBalance) {
+      return { success: false, message: 'উত্তোলনের পরিমাণ বর্তমান ব্যালেন্সের চেয়ে বেশি হতে পারবে না।' };
+    }
+
+    const newBalance = currentBalance + deposit - withdraw;
+
+    const svSheet = ensureSavingsHeaders_();
+    const serial = getNextSavingsSerial_(svSheet);
+    const svTrxId = 'SV' + String(serial).padStart(5, '0');
+
+    svSheet.appendRow([
+      svTrxId,
+      txnObj.date || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'),
+      forceText_(txnObj.memberNo),
+      memberName,
+      currentBalance,
+      txnObj.type || '',
+      deposit,
+      withdraw,
+      newBalance,
+      txnObj.remarks || ''
+    ]);
+
+    // সদস্যের UpdatedAt আপডেট (Current Savings Balance এখন Member শীটে একটা লাইভ SUMIF
+    // ফর্মুলা, তাই এখানে সেটাকে static ভ্যালু দিয়ে ওভাররাইট করা হচ্ছে না)
+    const now = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+    memberSheet.getRange(memberRowIndex, 27).setValue(now);
+
+    invalidateMemberCache_(); // ব্যালেন্স বদলেছে, তাই পুরনো লিস্ট/ড্যাসবোর্ড ক্যাশ বাতিল
+
+    return { success: true, svTrxId: svTrxId, balance: newBalance };
+  } catch (err) {
+    return authErrorResponse_(err);
+  } finally {
+    if (lock) lock.releaseLock();
+  }
+}
